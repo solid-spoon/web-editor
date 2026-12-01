@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Web Editor</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        box-sizing: border-box;
+      }
+
+      #editor {
+        width: 100%;
+        height: 100vh;
+        font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+        font-size: 14px;
+      }
+    </style>
+    <link rel="shortcut icon" href="favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="editor"></div>
+    <script src="cst-highlight.min.js"></script>
+    <script src="ace.min.js"></script>
+    <script>
+      const editor = ace.edit("editor");
+      cstHighlight.attachAce(editor);
+    </script>
+  </body>
+</html>
