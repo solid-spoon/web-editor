@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>zen</title>
+    <style>
+      #editor {
+        width: 100%;
+        height: 100vh;
+        font-family: monospace;
+        font-size: 14px;
+        word-wrap: break-word;
+        white-space: pre-wrap;
+        display: block;
+        unicode-bidi: isolate;
+        margin-block: 1em 1em;
+        margin-inline: 0px;
+      }
+    </style>
+    <link rel="shortcut icon" href="zenicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="editor"></div>
+    <script src="../ace.min.js"></script>
+    <script>
+      const editor = ace.edit("editor");
+      editor.setOptions({
+        showGutter: false,
+        showPrintMargin: false,
+        highlightActiveLine: false,
+        //highlightSelectedWord: false,
+        displayIndentGuides: false,
+        useSoftTabs: true,
+        tabSize: 2,
+        wrap: true,
+        scrollPastEnd: 0.5,
+      });
+    </script>
+  </body>
+</html>
