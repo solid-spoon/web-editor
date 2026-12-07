@@ -3,31 +3,2518 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
     <title>Web Editor</title>
+    <link rel="shortcut icon" href="favicon.svg" type="image/svg+xml" />
     <style>
+      :root {
+        color-scheme: dark;
+        --bg: #181825;
+        --panel: #11111b;
+        --border: #313244;
+        --text: #cdd6f4;
+        --muted: #6c7086;
+        --accent: #cba6f7;
+        --error: #f38ba8;
+        --success: #a6e3a1;
+        --font: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      }
+
       * {
-        margin: 0;
-        padding: 0;
-        border: 0;
         box-sizing: border-box;
       }
 
-      #editor {
+      html,
+      body {
+        height: 100%;
+      }
+
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+
+      button {
+        border: 0;
+      }
+
+      kbd {
+        font-family: var(--font);
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      #app {
+        display: flex;
+        flex-direction: column;
         width: 100%;
         height: 100vh;
-        font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+        height: 100dvh;
+        background: var(--bg);
+      }
+
+      #workspace {
+        position: relative;
+        display: flex;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      .pane {
+        position: relative;
+        display: flex;
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      .pane.is-active::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        border: 1px solid rgba(203, 166, 247, 0.32);
+        pointer-events: none;
+      }
+
+      .editor-host {
+        flex: 1 1 auto;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
+        font-family: var(--font);
         font-size: 14px;
       }
+
+      .editor-host .ace_editor,
+      .editor-host.ace_editor {
+        font-family: var(--font) !important;
+      }
+
+      /* Split-screen layout primitives (used by plugins/splitscreen.js) */
+      .split-group {
+        display: flex;
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      .split-group[data-direction="row"] {
+        flex-direction: row;
+      }
+
+      .split-group[data-direction="column"] {
+        flex-direction: column;
+      }
+
+      .splitter {
+        position: relative;
+        z-index: 40;
+        flex: 0 0 3px;
+        background: var(--border);
+        touch-action: none;
+        transition: background 100ms ease;
+      }
+
+      .splitter::before {
+        content: "";
+        position: absolute;
+        inset: -3px;
+      }
+
+      .splitter[data-direction="row"] {
+        cursor: col-resize;
+      }
+
+      .splitter[data-direction="column"] {
+        cursor: row-resize;
+      }
+
+      .splitter:hover,
+      .splitter:focus-visible,
+      .splitter.is-dragging {
+        background: var(--accent);
+        outline: none;
+      }
+
+      #statusbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        flex: 0 0 25px;
+        height: 25px;
+        padding: 0 10px;
+        overflow: hidden;
+        background: var(--panel);
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 11px;
+        white-space: nowrap;
+        user-select: none;
+      }
+
+      .status-zone {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+
+      .status-right {
+        justify-content: flex-end;
+        overflow: hidden;
+      }
+
+      .status-brand {
+        color: var(--accent);
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+
+      .status-hint {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .status-item {
+        overflow: hidden;
+        color: var(--muted);
+        text-overflow: ellipsis;
+      }
+
+      .status-item.is-accent {
+        color: var(--accent);
+      }
+
+      .status-item.is-button {
+        cursor: pointer;
+      }
+
+      .status-item.is-button:hover {
+        color: var(--text);
+      }
+
+      .shortcut {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 18px;
+        padding: 0 5px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--panel);
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      /* Spotlight and modal dialogs */
+      dialog {
+        color: var(--text);
+        font-family: var(--font);
+      }
+
+      dialog::backdrop {
+        background: rgba(17, 17, 27, 0.68);
+        backdrop-filter: blur(2px);
+      }
+
+      .spotlight {
+        width: min(660px, calc(100vw - 32px));
+        max-width: 660px;
+        margin: min(11vh, 96px) auto auto;
+        padding: 0;
+        overflow: hidden;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+      }
+
+      .spotlight-search {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .spotlight-prompt {
+        color: var(--accent);
+        font-size: 20px;
+        line-height: 1;
+      }
+
+      #spotlight-input {
+        flex: 1;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: var(--text);
+        caret-color: var(--accent);
+        font-size: 15px;
+      }
+
+      #spotlight-input::placeholder {
+        color: #585b70;
+      }
+
+      .spotlight-results {
+        max-height: min(52vh, 420px);
+        margin: 0;
+        padding: 6px;
+        overflow-y: auto;
+        list-style: none;
+        scrollbar-width: thin;
+        scrollbar-color: var(--border) transparent;
+      }
+
+      .spotlight-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 10px;
+        border-left: 2px solid transparent;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      .spotlight-item.is-selected {
+        background: var(--border);
+        border-left-color: var(--accent);
+      }
+
+      .spotlight-item-main {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .spotlight-item-title {
+        overflow: hidden;
+        color: var(--text);
+        font-size: 13px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .spotlight-item-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 10px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .spotlight-category {
+        color: #a6adc8;
+      }
+
+      .spotlight-load {
+        color: var(--accent);
+      }
+
+      .spotlight-item > .shortcut {
+        justify-self: end;
+      }
+
+      .spotlight-empty {
+        padding: 28px 16px;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      .spotlight-footer {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 9px 14px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 10px;
+      }
+
+      .spotlight-footer kbd {
+        display: inline-block;
+        min-width: 16px;
+        margin-right: 2px;
+        padding: 1px 4px;
+        border: 1px solid var(--border);
+        border-radius: 3px;
+        background: var(--bg);
+        color: #a6adc8;
+        text-align: center;
+      }
+
+      .spotlight-brand {
+        margin-left: auto;
+        color: #585b70;
+      }
+
+      .modal {
+        width: min(640px, calc(100vw - 32px));
+        max-width: 640px;
+        margin: min(10vh, 88px) auto auto;
+        padding: 0;
+        overflow: hidden;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+      }
+
+      .modal-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .modal-title {
+        margin: 0;
+        color: var(--text);
+        font-size: 15px;
+        font-weight: 700;
+      }
+
+      .modal-subtitle {
+        margin: 5px 0 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+
+      .icon-button {
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        border-radius: 5px;
+        background: var(--bg);
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 18px;
+        line-height: 1;
+      }
+
+      .icon-button:hover {
+        background: var(--border);
+        color: var(--text);
+      }
+
+      .plugin-list {
+        max-height: min(54vh, 460px);
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--border) transparent;
+      }
+
+      .plugin-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 14px;
+        padding: 13px 16px;
+        border-bottom: 1px solid rgba(49, 50, 68, 0.6);
+      }
+
+      .plugin-row:last-child {
+        border-bottom: 0;
+      }
+
+      .plugin-name {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .plugin-status {
+        padding: 1px 5px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 9px;
+        font-weight: 400;
+        text-transform: uppercase;
+      }
+
+      .plugin-status.is-loaded {
+        border-color: rgba(166, 227, 161, 0.4);
+        color: var(--success);
+      }
+
+      .plugin-description,
+      .plugin-source {
+        margin-top: 4px;
+        overflow: hidden;
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.45;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .plugin-source {
+        color: #585b70;
+      }
+
+      .plugin-controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .autoload-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--muted);
+        font-size: 10px;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .autoload-label input {
+        width: 12px;
+        height: 12px;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+
+      .button {
+        padding: 5px 9px;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        background: var(--bg);
+        color: var(--text);
+        cursor: pointer;
+        font-size: 11px;
+      }
+
+      .button:hover {
+        border-color: var(--accent);
+      }
+
+      .button.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--panel);
+        font-weight: 700;
+      }
+
+      .button.primary:hover {
+        filter: brightness(1.08);
+      }
+
+      .button:disabled {
+        opacity: 0.5;
+        cursor: wait;
+      }
+
+      .modal-footer {
+        padding: 10px 16px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.45;
+      }
+
+      .empty-state {
+        padding: 26px 16px;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      /* Toasts */
+      #toast-stack {
+        position: fixed;
+        right: 14px;
+        bottom: 39px;
+        z-index: 10000;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
+        pointer-events: none;
+      }
+
+      .toast {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        max-width: min(380px, calc(100vw - 28px));
+        padding: 8px 11px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--panel);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+        color: var(--text);
+        font-size: 11px;
+        line-height: 1.4;
+        pointer-events: auto;
+        animation: toast-in 120ms ease-out;
+      }
+
+      .toast::before {
+        content: "";
+        flex: 0 0 auto;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .toast.is-error::before {
+        background: var(--error);
+      }
+
+      .toast.is-success::before {
+        background: var(--success);
+      }
+
+      .toast.is-leaving {
+        opacity: 0;
+        transform: translateY(4px);
+        transition: opacity 120ms ease, transform 120ms ease;
+      }
+
+      @keyframes toast-in {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+      }
+
+      /* Ace scrollbars */
+      .ace_scrollbar::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+
+      .ace_scrollbar::-webkit-scrollbar-thumb {
+        background: var(--border);
+        border-radius: 8px;
+      }
+
+      @media (max-width: 600px) {
+        .status-hint,
+        .plugin-source {
+          display: none;
+        }
+
+        .spotlight,
+        .modal {
+          margin-top: 5vh;
+        }
+
+        .plugin-row {
+          grid-template-columns: 1fr;
+        }
+
+        .plugin-controls {
+          justify-content: space-between;
+        }
+      }
     </style>
-    <link rel="shortcut icon" href="favicon.svg" type="image/svg+xml" />
   </head>
   <body>
-    <div id="editor"></div>
+    <div id="app">
+      <main id="workspace" aria-label="Editor workspace">
+        <div class="pane is-active">
+          <div id="editor" class="editor-host" aria-label="Code editor"></div>
+        </div>
+      </main>
+      <footer id="statusbar">
+        <div class="status-zone" id="status-left">
+          <span class="status-brand">web-editor</span>
+          <span class="status-hint">Ctrl+K Spotlight</span>
+        </div>
+        <div class="status-zone status-right" id="status-items"></div>
+      </footer>
+    </div>
+
+    <dialog id="spotlight" class="spotlight" aria-label="Command palette">
+      <div class="spotlight-search">
+        <span class="spotlight-prompt" aria-hidden="true">›</span>
+        <input
+          id="spotlight-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Type a command or plugin…"
+          aria-label="Search commands"
+          aria-controls="spotlight-results"
+          aria-autocomplete="list"
+        />
+        <kbd class="shortcut">esc</kbd>
+      </div>
+      <ul id="spotlight-results" class="spotlight-results" role="listbox" aria-label="Commands"></ul>
+      <div class="spotlight-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span><kbd>↵</kbd> run</span>
+        <span><kbd>esc</kbd> close</span>
+        <span class="spotlight-brand">Catppuccin Mocha</span>
+      </div>
+    </dialog>
+
+    <dialog id="plugin-manager" class="modal" aria-label="Plugins">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Plugins</h2>
+          <p class="modal-subtitle">
+            ES modules loaded on demand. Nothing in this list is fetched until you enable it.
+          </p>
+        </div>
+        <button type="button" class="icon-button" id="plugin-manager-close" aria-label="Close plugins">×</button>
+      </div>
+      <div id="plugin-list" class="plugin-list"></div>
+      <div class="modal-footer">
+        Autoloaded plugins start in idle time after the first paint on the next visit. Plugin
+        commands and shortcuts stay available in Spotlight while loading is lazy.
+      </div>
+    </dialog>
+
+    <div id="toast-stack" aria-live="polite"></div>
+
     <script src="cst-highlight.min.js"></script>
     <script src="ace.min.js"></script>
     <script>
-      const editor = ace.edit("editor");
-      cstHighlight.attachAce(editor);
+      (() => {
+        "use strict";
+
+        const VERSION = "2.0.0";
+        const AUTOLOAD_KEY = "webeditor:autoload_plugins";
+        const STORAGE_PREFIX = "webeditor:plugin:";
+        const MODIFIER_ORDER = ["Ctrl", "Alt", "Shift", "Meta"];
+        const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || "");
+        const THEME = Object.freeze({
+          id: "catppuccin-mocha",
+          name: "Catppuccin Mocha",
+          background: "#181825",
+          panel: "#11111b",
+          border: "#313244",
+          text: "#cdd6f4",
+          accent: "#cba6f7",
+        });
+
+        const workspaceEl = document.getElementById("workspace");
+        const statusLeftEl = document.getElementById("status-left");
+        const statusRightEl = document.getElementById("status-items");
+        const spotlightEl = document.getElementById("spotlight");
+        const spotlightInputEl = document.getElementById("spotlight-input");
+        const spotlightResultsEl = document.getElementById("spotlight-results");
+        const pluginDialogEl = document.getElementById("plugin-manager");
+        const pluginListEl = document.getElementById("plugin-list");
+        const pluginCloseEl = document.getElementById("plugin-manager-close");
+        const toastStackEl = document.getElementById("toast-stack");
+
+        const editors = new Set();
+        const sessionBindings = new Map();
+        const cstSessions = new WeakMap();
+        const commands = new Map();
+        const keybindings = new Map();
+        const hooks = new Map();
+        const catalog = new Map();
+        const loadedPlugins = new Map();
+        const loadPromises = new Map();
+        const statusItems = new Map();
+        const busyPlugins = new Set();
+
+        let activeEditor = null;
+        let editorSequence = 0;
+        let spotlightItems = [];
+        let spotlightIndex = 0;
+        let spotlightPreviousFocus = null;
+        let pluginDialogPreviousFocus = null;
+
+        const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        function fail(message) {
+          throw new Error("[EditorAPI] " + message);
+        }
+
+        function safeCall(fn, label) {
+          try {
+            return fn();
+          } catch (error) {
+            console.warn("[EditorAPI] " + (label || "operation failed"), error);
+            return undefined;
+          }
+        }
+
+        function storageAvailable() {
+          try {
+            const probe = "__webeditor_probe__";
+            window.localStorage.setItem(probe, probe);
+            window.localStorage.removeItem(probe);
+            return true;
+          } catch {
+            return false;
+          }
+        }
+
+        // ---------------------------------------------------------------- storage
+        const hasLocalStorage = storageAvailable();
+
+        function pluginStorageKey(pluginId, key) {
+          return STORAGE_PREFIX + String(pluginId) + ":" + String(key);
+        }
+
+        function storageGet(pluginId, key, fallback = null) {
+          if (!hasLocalStorage) return fallback;
+          try {
+            const raw = window.localStorage.getItem(pluginStorageKey(pluginId, key));
+            return raw === null ? fallback : JSON.parse(raw);
+          } catch {
+            return fallback;
+          }
+        }
+
+        function storageSet(pluginId, key, value) {
+          if (!hasLocalStorage) return false;
+          try {
+            window.localStorage.setItem(pluginStorageKey(pluginId, key), JSON.stringify(value));
+            return true;
+          } catch (error) {
+            console.warn("[EditorAPI] Could not persist plugin setting", error);
+            return false;
+          }
+        }
+
+        function storageRemove(pluginId, key) {
+          if (!hasLocalStorage) return false;
+          try {
+            window.localStorage.removeItem(pluginStorageKey(pluginId, key));
+            return true;
+          } catch {
+            return false;
+          }
+        }
+
+        function storageKeys(pluginId) {
+          if (!hasLocalStorage) return [];
+          const prefix = STORAGE_PREFIX + String(pluginId) + ":";
+          const result = [];
+          try {
+            for (let index = 0; index < window.localStorage.length; index += 1) {
+              const key = window.localStorage.key(index);
+              if (key && key.startsWith(prefix)) result.push(key.slice(prefix.length));
+            }
+          } catch {
+            return [];
+          }
+          return result;
+        }
+
+        function storageClear(pluginId) {
+          if (!hasLocalStorage) return;
+          for (const key of storageKeys(pluginId)) storageRemove(pluginId, key);
+        }
+
+        function getAutoloadPlugins() {
+          if (!hasLocalStorage) return [];
+          try {
+            const raw = window.localStorage.getItem(AUTOLOAD_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (!Array.isArray(parsed)) return [];
+            return [...new Set(parsed.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim()))];
+          } catch {
+            return [];
+          }
+        }
+
+        function setAutoloadPlugins(list) {
+          if (!hasLocalStorage) return false;
+          const clean = [...new Set(
+            (Array.isArray(list) ? list : [])
+              .filter((item) => typeof item === "string" && item.trim())
+              .map((item) => item.trim()),
+          )];
+          try {
+            window.localStorage.setItem(AUTOLOAD_KEY, JSON.stringify(clean));
+            return true;
+          } catch (error) {
+            console.warn("[EditorAPI] Could not persist autoload list", error);
+            return false;
+          }
+        }
+
+        function isAutoloaded(entry) {
+          const list = getAutoloadPlugins();
+          return list.includes(entry.id) || (!!entry.specifier && list.includes(entry.specifier));
+        }
+
+        // -------------------------------------------------------------------- UI
+        function notify(message, type = "info", duration = 2800) {
+          if (!toastStackEl) return { remove() {} };
+          const toast = document.createElement("div");
+          toast.className = "toast" + (type === "error" ? " is-error" : type === "success" ? " is-success" : "");
+          toast.setAttribute("role", type === "error" ? "alert" : "status");
+          const label = document.createElement("span");
+          label.textContent = String(message);
+          toast.appendChild(label);
+          toastStackEl.appendChild(toast);
+          let timer = window.setTimeout(remove, duration);
+          function remove() {
+            window.clearTimeout(timer);
+            toast.classList.add("is-leaving");
+            window.setTimeout(() => toast.remove(), 150);
+          }
+          toast.addEventListener("click", remove);
+          return { remove };
+        }
+
+        function notifyError(error) {
+          const message = typeof error === "string" ? error : error && error.message ? error.message : "Operation failed";
+          return notify(message, "error", 4600);
+        }
+
+        function createElement(tag, props, ...children) {
+          const node = document.createElement(tag);
+          if (props) {
+            for (const [key, value] of Object.entries(props)) {
+              if (value === undefined || value === null || value === false) continue;
+              if (key === "class") node.className = String(value);
+              else if (key === "text") node.textContent = String(value);
+              else if (key === "dataset") Object.assign(node.dataset, value);
+              else if (key === "style" && typeof value === "object") Object.assign(node.style, value);
+              else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+              else if (key === "attrs" && typeof value === "object") {
+                for (const [attr, attrValue] of Object.entries(value)) {
+                  if (attrValue !== undefined && attrValue !== null && attrValue !== false) node.setAttribute(attr, String(attrValue));
+                }
+              } else if (typeof value === "function") node.addEventListener(key, value);
+              else node.setAttribute(key, value === true ? "" : String(value));
+            }
+          }
+          for (const child of children.flat()) {
+            if (child === null || child === undefined || child === false) continue;
+            node.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
+          }
+          return node;
+        }
+
+        const uiSlots = {
+          statusbarLeft: statusLeftEl,
+          statusbarRight: statusRightEl,
+          workspace: workspaceEl,
+        };
+
+        function addStatusItem(id, text, options = {}) {
+          const key = String(id);
+          removeStatusItem(key);
+          const slot = options.align === "left" ? statusLeftEl : statusRightEl;
+          if (!slot) return null;
+          const element = document.createElement("span");
+          element.className = "status-item" + (options.accent ? " is-accent" : "");
+          element.dataset.statusId = key;
+          if (options.title) element.title = String(options.title);
+          element.textContent = String(text);
+          if (typeof options.onClick === "function") {
+            element.classList.add("is-button");
+            element.tabIndex = 0;
+            element.setAttribute("role", "button");
+            const activate = () => options.onClick();
+            element.addEventListener("click", activate);
+            element.addEventListener("keydown", (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                activate();
+              }
+            });
+          }
+          slot.appendChild(element);
+          const item = {
+            element,
+            update(value) {
+              element.textContent = String(value);
+            },
+            remove() {
+              removeStatusItem(key);
+            },
+          };
+          statusItems.set(key, item);
+          return item;
+        }
+
+        function removeStatusItem(id) {
+          const key = String(id);
+          const item = statusItems.get(key);
+          if (!item) return false;
+          item.element.remove();
+          statusItems.delete(key);
+          return true;
+        }
+
+        function mountSlot(slotName, node, options = {}) {
+          const slot = uiSlots[slotName];
+          if (!slot) fail('Unknown UI slot "' + slotName + '".');
+          const element = typeof node === "string" ? document.createTextNode(node) : node;
+          if (!(element instanceof Node)) fail("UI slot content must be a DOM Node or string.");
+          if (options.prepend) slot.prepend(element);
+          else slot.appendChild(element);
+          return () => element.remove();
+        }
+
+        const ui = {
+          slots: uiSlots,
+          addStatusItem,
+          removeStatusItem,
+          mount: mountSlot,
+          notify,
+          notifyError,
+          el: createElement,
+        };
+
+        // ------------------------------------------------------------------ hooks
+        function addHook(name, handler) {
+          if (!name || typeof handler !== "function") fail("addHook(name, handler) expects a hook name and a function.");
+          let set = hooks.get(name);
+          if (!set) {
+            set = new Set();
+            hooks.set(name, set);
+          }
+          set.add(handler);
+          return () => removeHook(name, handler);
+        }
+
+        function removeHook(name, handler) {
+          const set = hooks.get(name);
+          if (!set) return false;
+          const removed = set.delete(handler);
+          if (!set.size) hooks.delete(name);
+          return removed;
+        }
+
+        async function runHooks(name, payload = {}) {
+          const set = hooks.get(name);
+          if (!set || !set.size) return [];
+          const handlers = [...set];
+          const results = await Promise.allSettled(
+            handlers.map((handler) => Promise.resolve().then(() => handler(payload))),
+          );
+          results.forEach((result, index) => {
+            if (result.status === "rejected") {
+              console.warn('[EditorAPI] Hook "' + name + '" failed', result.reason);
+            }
+          });
+          return results;
+        }
+
+        // --------------------------------------------------------------- editors
+        const editorOptions = Object.freeze({
+          showPrintMargin: false,
+          highlightActiveLine: true,
+          highlightSelectedWord: true,
+          useSoftTabs: true,
+          tabSize: 2,
+          wrap: false,
+          displayIndentGuides: false,
+          scrollPastEnd: 0,
+          behavioursEnabled: true,
+          showFoldWidgets: false,
+        });
+
+        function applyEditorOptions(editor) {
+          if (!editor || typeof editor.setOptions !== "function") return;
+          safeCall(() => editor.setOptions(editorOptions), "apply editor options");
+          safeCall(() => editor.renderer.setScrollMargin(8, 8, 0, 0), "apply scroll margin");
+        }
+
+        function editorBelongsToPane(editor) {
+          if (!editor || !editor.container) return null;
+          const container = editor.container;
+          return typeof container.closest === "function" ? container.closest(".pane") : null;
+        }
+
+        function syncActivePane() {
+          document.querySelectorAll(".pane.is-active").forEach((pane) => pane.classList.remove("is-active"));
+          const pane = editorBelongsToPane(activeEditor);
+          if (pane) pane.classList.add("is-active");
+        }
+
+        function setActiveEditor(editor, options = {}) {
+          if (editor && !editors.has(editor)) return false;
+          activeEditor = editor || null;
+          syncActivePane();
+          if (options.focus && activeEditor) safeCall(() => activeEditor.focus(), "focus editor");
+          return true;
+        }
+
+        function getActiveEditor() {
+          if (activeEditor && editors.has(activeEditor)) return activeEditor;
+          const all = [...editors];
+          activeEditor = all.length ? all[all.length - 1] : null;
+          return activeEditor;
+        }
+
+        function getAllEditors() {
+          return [...editors];
+        }
+
+        function bindSessionToEditor(editor, session) {
+          const previous = editor.__webEditorSession;
+          if (previous) {
+            const previousRecord = sessionBindings.get(previous);
+            if (previousRecord) {
+              previousRecord.editors.delete(editor);
+              if (!previousRecord.editors.size) {
+                if (typeof previous.off === "function") previous.off("change", previousRecord.onChange);
+                sessionBindings.delete(previous);
+              }
+            }
+          }
+          editor.__webEditorSession = session || null;
+          if (!session) return;
+          let record = sessionBindings.get(session);
+          if (!record) {
+            record = { editors: new Set(), onChange: null };
+            record.onChange = (delta) => {
+              const list = [...record.editors];
+              if (!list.length) return;
+              const eventEditor = list.includes(activeEditor) ? activeEditor : list[0];
+              void runHooks("buffer:changed", { editor: eventEditor, editors: list, session, delta });
+            };
+            if (typeof session.on === "function") session.on("change", record.onChange);
+            sessionBindings.set(session, record);
+          }
+          record.editors.add(editor);
+        }
+
+        function unbindSessionFromEditor(editor) {
+          const session = editor.__webEditorSession;
+          if (!session) return;
+          const record = sessionBindings.get(session);
+          if (record) {
+            record.editors.delete(editor);
+            if (!record.editors.size) {
+              if (typeof session.off === "function") session.off("change", record.onChange);
+              sessionBindings.delete(session);
+            }
+          }
+          editor.__webEditorSession = null;
+        }
+
+        function markCstTheme(editor) {
+          if (editor && editor.container && editor.container.classList) {
+            editor.container.classList.add("cst-ace-theme");
+          }
+        }
+
+        function attachCstForEditor(editor, session) {
+          if (!window.cstHighlight || typeof window.cstHighlight.attachAce !== "function") return null;
+          if (!session) return null;
+          const existing = cstSessions.get(session);
+          if (existing && existing.editor && editors.has(existing.editor)) {
+            // cst-highlight does not safely support multiple handles on one
+            // EditSession. A shared session keeps one tokenizer; additional
+            // editors just mirror its theme class and render through it.
+            markCstTheme(editor);
+            editor.__webCstHandle = existing.handle;
+            return existing.handle;
+          }
+          if (existing) cstSessions.delete(session);
+          try {
+            const handle = window.cstHighlight.attachAce(editor);
+            editor.__webCstHandle = handle;
+            cstSessions.set(session, { editor, handle });
+            return handle;
+          } catch (error) {
+            console.warn("[EditorAPI] cst-highlight could not attach", error);
+            return null;
+          }
+        }
+
+        function reconnectCstSession(session, survivors) {
+          if (!session || session.destroyed || !survivors.length) return;
+          if (!window.cstHighlight || typeof window.cstHighlight.attachAce !== "function") return;
+          window.requestAnimationFrame(() => {
+            if (session.destroyed) return;
+            const live = survivors.filter((editor) => {
+              if (!editors.has(editor)) return false;
+              try {
+                return editor.getSession() === session;
+              } catch {
+                return false;
+              }
+            });
+            if (!live.length) return;
+            let current = cstSessions.get(session);
+            if (current && current.editor && editors.has(current.editor)) {
+              for (const editor of live) {
+                markCstTheme(editor);
+                editor.__webCstHandle = current.handle;
+              }
+              return;
+            }
+            const canonical = live[0];
+            try {
+              const handle = window.cstHighlight.attachAce(canonical);
+              cstSessions.set(session, { editor: canonical, handle });
+              for (const editor of live) {
+                markCstTheme(editor);
+                editor.__webCstHandle = handle;
+              }
+            } catch (error) {
+              console.warn("[EditorAPI] cst-highlight reconnect failed", error);
+            }
+          });
+        }
+
+        function cleanupEditor(editor) {
+          if (!editors.has(editor)) return;
+          const session = editor.__webEditorSession;
+          editors.delete(editor);
+          unbindSessionFromEditor(editor);
+          if (session) {
+            const survivors = [...editors].filter((candidate) => {
+              try {
+                return candidate.getSession() === session;
+              } catch {
+                return false;
+              }
+            });
+            const cstRecord = cstSessions.get(session);
+            if (cstRecord && cstRecord.editor === editor) {
+              cstSessions.delete(session);
+              reconnectCstSession(session, survivors);
+            }
+          }
+          if (activeEditor === editor) {
+            activeEditor = null;
+            const remaining = [...editors];
+            if (remaining.length) {
+              activeEditor = remaining[remaining.length - 1];
+              syncActivePane();
+            }
+          }
+          void runHooks("editor:destroyed", { editor });
+        }
+
+        function createEditorInstance(container, session) {
+          const host = typeof container === "string" ? document.getElementById(container) : container;
+          if (!(host instanceof Element)) fail("createEditorInstance expects a DOM container.");
+          if (typeof ace === "undefined" || typeof ace.edit !== "function") fail("Ace editor is not available.");
+          const editor = ace.edit(host);
+          editor.__webEditorId = "editor-" + (++editorSequence);
+          if (session) editor.setSession(session);
+          applyEditorOptions(editor);
+          editors.add(editor);
+          const editorSession = editor.getSession();
+          bindSessionToEditor(editor, editorSession);
+          const cstHandle = attachCstForEditor(editor, editorSession);
+          editor.on("focus", () => {
+            setActiveEditor(editor);
+            void runHooks("editor:focus", { editor });
+          });
+          editor.on("changeSession", (event) => {
+            const nextSession = (event && event.session) || editor.getSession();
+            bindSessionToEditor(editor, nextSession);
+          });
+          editor.on("destroy", () => cleanupEditor(editor));
+          setActiveEditor(editor);
+          safeCall(() => editor.resize(), "initial editor resize");
+          window.requestAnimationFrame(() => {
+            if (editors.has(editor)) safeCall(() => editor.resize(), "post-layout editor resize");
+          });
+          void runHooks("editor:created", {
+            editor,
+            session: editor.getSession(),
+            container: host,
+            cst: cstHandle,
+          });
+          return editor;
+        }
+
+        function transferCstBeforeSharedDestroy(editor, session, survivors) {
+          const record = cstSessions.get(session);
+          if (record && record.editor === editor) {
+            cstSessions.delete(session);
+            try {
+              record.handle.destroy();
+            } catch (error) {
+              console.warn("[EditorAPI] cst-highlight detach failed", error);
+            }
+            editor.__webCstHandle = null;
+            if (window.cstHighlight && typeof window.cstHighlight.attachAce === "function") {
+              const canonical = survivors[0];
+              try {
+                const handle = window.cstHighlight.attachAce(canonical);
+                cstSessions.set(session, { editor: canonical, handle });
+                for (const survivor of survivors) {
+                  markCstTheme(survivor);
+                  survivor.__webCstHandle = handle;
+                }
+              } catch (error) {
+                console.warn("[EditorAPI] cst-highlight transfer failed", error);
+              }
+            }
+          } else if (record) {
+            editor.__webCstHandle = null;
+          }
+        }
+
+        function destroyEditorInstance(editor) {
+          if (!editors.has(editor)) return false;
+          let session = null;
+          try {
+            session = editor.getSession();
+          } catch {
+            session = null;
+          }
+          const survivors = session
+            ? [...editors].filter((candidate) => {
+                if (candidate === editor) return false;
+                try {
+                  return candidate.getSession() === session;
+                } catch {
+                  return false;
+                }
+              })
+            : [];
+
+          // Ace's Editor.destroy() destroys its EditSession. A cloned pane
+          // shares that session, so move the doomed editor onto a throwaway
+          // session first and hand cst-highlight ownership to a survivor.
+          if (session && survivors.length) {
+            transferCstBeforeSharedDestroy(editor, session, survivors);
+            if (typeof ace !== "undefined" && typeof ace.createEditSession === "function") {
+              try {
+                const disposable = ace.createEditSession("");
+                editor.__webDisposableSession = disposable;
+                editor.setSession(disposable);
+              } catch (error) {
+                console.warn("[EditorAPI] could not detach shared EditSession", error);
+              }
+            }
+          }
+          safeCall(() => editor.destroy(), "destroy editor");
+          cleanupEditor(editor);
+          return true;
+        }
+
+        // ------------------------------------------------------- shortcuts & keys
+        const CODE_KEYS = Object.freeze({
+          Backslash: "\\",
+          Minus: "-",
+          Equal: "=",
+          BracketLeft: "[",
+          BracketRight: "]",
+          Semicolon: ";",
+          Quote: "'",
+          Comma: ",",
+          Period: ".",
+          Slash: "/",
+          Backquote: "`",
+          Space: "Space",
+          ArrowRight: "Right",
+          ArrowLeft: "Left",
+          ArrowUp: "Up",
+          ArrowDown: "Down",
+          Escape: "Escape",
+          Enter: "Enter",
+          Tab: "Tab",
+          Backspace: "Backspace",
+          Delete: "Delete",
+          Home: "Home",
+          End: "End",
+          PageUp: "PageUp",
+          PageDown: "PageDown",
+          Insert: "Insert",
+        });
+
+        function canonicalKey(token) {
+          if (typeof token !== "string" || !token) return "";
+          if (token === " ") return "Space";
+          if (token.length === 1) return /[a-z]/i.test(token) ? token.toUpperCase() : token;
+          const lower = token.toLowerCase();
+          const aliases = {
+            esc: "Escape", escape: "Escape", return: "Enter", enter: "Enter",
+            space: "Space", spacebar: "Space", tab: "Tab", backspace: "Backspace",
+            delete: "Delete", del: "Delete", insert: "Insert", home: "Home", end: "End",
+            pageup: "PageUp", pagedown: "PageDown", up: "Up", down: "Down", left: "Left", right: "Right",
+            arrowup: "Up", arrowdown: "Down", arrowleft: "Left", arrowright: "Right",
+            backslash: "\\", minus: "-", hyphen: "-", equal: "=", plus: "+", comma: ",",
+            period: ".", slash: "/", backquote: "`", bracketleft: "[", bracketright: "]",
+            semicolon: ";", quote: "'",
+          };
+          if (aliases[lower]) return aliases[lower];
+          if (/^f([1-9]|1[0-9]|2[0-4])$/.test(lower)) return lower.toUpperCase();
+          return token;
+        }
+
+        function normalizeShortcut(shortcut) {
+          if (typeof shortcut !== "string") return "";
+          const pieces = shortcut.split("+").map((part) => part.trim()).filter(Boolean);
+          const modifiers = new Set();
+          let key = "";
+          for (const piece of pieces) {
+            const lower = piece.toLowerCase();
+            if (lower === "ctrl" || lower === "control") modifiers.add("Ctrl");
+            else if (lower === "alt" || lower === "option") modifiers.add("Alt");
+            else if (lower === "shift") modifiers.add("Shift");
+            else if (lower === "meta" || lower === "cmd" || lower === "command" || lower === "super" || lower === "win") modifiers.add("Meta");
+            else if (lower === "mod") modifiers.add(isMac ? "Meta" : "Ctrl");
+            else key = canonicalKey(piece);
+          }
+          if (!key) return "";
+          return [...MODIFIER_ORDER.filter((modifier) => modifiers.has(modifier)), key].join("+");
+        }
+
+        function keyFromEvent(event) {
+          const code = event.code || "";
+          if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+          if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+          if (CODE_KEYS[code]) return CODE_KEYS[code];
+          const raw = event.key;
+          if (!raw || raw === "Unidentified") return "";
+          if (/^(Control|Alt|Shift|Meta|AltGraph|OS|CapsLock|Fn|FnLock|Hyper|Super)$/.test(raw)) return "";
+          return canonicalKey(raw);
+        }
+
+        function shortcutFromEvent(event) {
+          const key = keyFromEvent(event);
+          if (!key) return "";
+          const modifiers = [];
+          if (event.ctrlKey) modifiers.push("Ctrl");
+          if (event.altKey) modifiers.push("Alt");
+          if (event.shiftKey) modifiers.push("Shift");
+          if (event.metaKey) modifiers.push("Meta");
+          return [...modifiers, key].join("+");
+        }
+
+        function formatShortcut(shortcut) {
+          if (!shortcut) return "";
+          return normalizeShortcut(shortcut)
+            .split("+")
+            .map((part) => {
+              if (part === "Right") return "→";
+              if (part === "Left") return "←";
+              if (part === "Up") return "↑";
+              if (part === "Down") return "↓";
+              return part;
+            })
+            .join("+");
+        }
+
+        function bindKey(shortcut, binding, options = {}) {
+          const combo = normalizeShortcut(shortcut);
+          if (!combo) fail("bindKey expects a non-empty shortcut.");
+          let commandId = null;
+          let handler = null;
+          if (typeof binding === "string") commandId = binding;
+          else if (typeof binding === "function") handler = binding;
+          else fail("bindKey expects a command id or a function.");
+          const token = Symbol(combo);
+          keybindings.set(combo, { combo, commandId, handler, owner: options.owner || null, token });
+          return () => {
+            const current = keybindings.get(combo);
+            if (current && current.token === token) keybindings.delete(combo);
+          };
+        }
+
+        function unbindKey(shortcut, expected) {
+          const combo = normalizeShortcut(shortcut);
+          const current = keybindings.get(combo);
+          if (!current) return false;
+          if (typeof expected === "string" && current.commandId !== expected) return false;
+          if (typeof expected === "function" && current.handler !== expected) return false;
+          return keybindings.delete(combo);
+        }
+
+        function removeBindingsForOwner(owner) {
+          if (!owner) return;
+          for (const [combo, binding] of [...keybindings.entries()]) {
+            if (binding.owner === owner) keybindings.delete(combo);
+          }
+        }
+
+        function onGlobalKeyDown(event) {
+          if (event.defaultPrevented || event.isComposing || event.repeat) return;
+          const target = event.target;
+          if (target instanceof Element && target.closest("dialog")) return;
+          const combo = shortcutFromEvent(event);
+          if (!combo) return;
+          const binding = keybindings.get(combo);
+          if (!binding) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const promise = binding.handler
+            ? Promise.resolve().then(() => binding.handler(event))
+            : executeCommand(binding.commandId);
+          Promise.resolve(promise).catch((error) => {
+            console.warn("[EditorAPI] Shortcut " + combo + " failed", error);
+            notifyError(error);
+          });
+        }
+
+        window.addEventListener("keydown", onGlobalKeyDown, true);
+
+        // --------------------------------------------------------------- commands
+        function registerCommand(definition) {
+          if (!definition || typeof definition !== "object") fail("registerCommand expects an object.");
+          const id = String(definition.id || "").trim();
+          if (!id) fail("A command needs a non-empty id.");
+          if (definition.run !== undefined && typeof definition.run !== "function") fail('Command "' + id + '" needs a run function.');
+          const previous = commands.get(id);
+          const shortcut = definition.shortcut === undefined
+            ? previous ? previous.shortcut : ""
+            : definition.shortcut ? normalizeShortcut(definition.shortcut) : "";
+          const plugin = definition.plugin || (previous && previous.plugin) || null;
+          const pluginId = definition.pluginId || (previous && previous.pluginId) || null;
+          const run = typeof definition.run === "function" ? definition.run : null;
+          if (!run && !plugin) fail('Command "' + id + '" is lazy and needs a plugin specifier.');
+          const command = {
+            id,
+            title: String(definition.title || (previous && previous.title) || id),
+            category: String(definition.category || (previous && previous.category) || "General"),
+            description: String(definition.description || (previous && previous.description) || ""),
+            shortcut,
+            run,
+            plugin,
+            pluginId,
+            lazy: typeof run !== "function",
+            hidden: !!definition.hidden,
+          };
+          commands.set(id, command);
+          if (previous && previous.shortcut && previous.shortcut !== shortcut) unbindKey(previous.shortcut, id);
+          if (shortcut && definition.bind !== false) bindKey(shortcut, id, { owner: pluginId });
+          return command;
+        }
+
+        function unregisterCommand(id) {
+          const command = commands.get(String(id));
+          if (!command) return false;
+          commands.delete(command.id);
+          for (const [combo, binding] of [...keybindings.entries()]) {
+            if (binding.commandId === command.id) keybindings.delete(combo);
+          }
+          return true;
+        }
+
+        function getCommand(id) {
+          return commands.get(String(id)) || null;
+        }
+
+        function getCommands() {
+          return [...commands.values()];
+        }
+
+        async function executeCommand(id, ...args) {
+          let command = commands.get(String(id));
+          if (!command) throw new Error('[EditorAPI] Unknown command "' + id + '".');
+          if (command.lazy || typeof command.run !== "function") {
+            if (!command.plugin) throw new Error('[EditorAPI] Command "' + id + '" is not runnable.');
+            await loadPlugin(command.plugin);
+            command = commands.get(String(id));
+            if (!command || typeof command.run !== "function") {
+              throw new Error('[EditorAPI] Plugin did not register command "' + id + '".');
+            }
+          }
+          return await command.run(...args);
+        }
+
+        // --------------------------------------------------------------- plugins
+        function normalizeMeta(meta) {
+          if (!meta || typeof meta !== "object") fail("A plugin meta object is required.");
+          const id = String(meta.id || "").trim();
+          if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id)) fail('Invalid plugin id "' + id + '".');
+          return {
+            id,
+            name: String(meta.name || id),
+            description: String(meta.description || ""),
+          };
+        }
+
+        function normalizePluginSpecifier(target) {
+          const raw = typeof target === "string" ? target.trim() : "";
+          if (!raw) fail("A plugin specifier is required.");
+          if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("//")) {
+            fail('Plugin URLs must be relative to the site, not absolute: "' + raw + '".');
+          }
+          if (raw.startsWith("/")) {
+            fail('Root-relative plugin paths break GitHub Pages subpath hosting: "' + raw + '".');
+          }
+          if (raw.startsWith("./") || raw.startsWith("../")) return raw;
+          if (raw.startsWith("plugins/")) return "./" + raw;
+          if (raw.endsWith(".js") || raw.endsWith(".mjs")) return "./plugins/" + raw;
+          return "./plugins/" + raw + ".js";
+        }
+
+        function createCatalogEntry(meta, specifier, inline, lazyCommands) {
+          return {
+            id: meta ? meta.id : null,
+            meta: meta || null,
+            specifier: specifier || null,
+            inline: inline || null,
+            loaded: false,
+            lazyCommands: Array.isArray(lazyCommands) ? lazyCommands : [],
+          };
+        }
+
+        function upsertCatalog(definition) {
+          if (!definition || typeof definition !== "object") fail("registerPlugin expects an object.");
+          const meta = normalizeMeta(definition.meta || definition);
+          let entry = catalog.get(meta.id);
+          if (!entry) {
+            entry = createCatalogEntry(meta, null, null, definition.commands);
+            catalog.set(meta.id, entry);
+          }
+          entry.meta = meta;
+          if (definition.specifier) entry.specifier = normalizePluginSpecifier(definition.specifier);
+          if (typeof definition.activate === "function") {
+            entry.inline = {
+              meta: definition.meta || meta,
+              activate: definition.activate,
+              deactivate: typeof definition.deactivate === "function" ? definition.deactivate : null,
+            };
+          }
+          if (Array.isArray(definition.commands)) entry.lazyCommands = definition.commands;
+          return entry;
+        }
+
+        function registerPlugin(definition) {
+          const entry = upsertCatalog(definition);
+          return pluginCatalogSummary(entry);
+        }
+
+        function pluginCatalogSummary(entry) {
+          return {
+            ...entry.meta,
+            specifier: entry.specifier,
+            source: entry.specifier || (entry.inline ? "inline" : null),
+            loaded: loadedPlugins.has(entry.id),
+            loadable: !!(entry.specifier || entry.inline),
+            autoload: isAutoloaded(entry),
+          };
+        }
+
+        function pluginRecordSummary(record) {
+          return {
+            ...record.meta,
+            specifier: record.specifier,
+            source: record.specifier || "inline",
+            loaded: record.active,
+            commands: [...record.commands],
+          };
+        }
+
+        function getAvailablePlugins() {
+          return [...catalog.values()]
+            .filter((entry) => entry.meta)
+            .map(pluginCatalogSummary)
+            .sort((a, b) => a.name.localeCompare(b.name));
+        }
+
+        function getLoadedPlugins() {
+          return [...loadedPlugins.values()].map(pluginRecordSummary);
+        }
+
+        function resolveCatalogEntry(target) {
+          const raw = String(target || "").trim();
+          if (!raw) return null;
+          if (catalog.has(raw)) return catalog.get(raw);
+          for (const entry of catalog.values()) {
+            if (entry.specifier === raw) return entry;
+          }
+          try {
+            const normalized = normalizePluginSpecifier(raw);
+            for (const entry of catalog.values()) {
+              if (entry.specifier === normalized) return entry;
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        }
+
+        function findLoadedRecord(target) {
+          const raw = String(target || "").trim();
+          if (!raw) return null;
+          if (loadedPlugins.has(raw)) return loadedPlugins.get(raw);
+          for (const record of loadedPlugins.values()) {
+            if (record.specifier === raw) return record;
+          }
+          try {
+            const normalized = normalizePluginSpecifier(raw);
+            for (const record of loadedPlugins.values()) {
+              if (record.specifier === normalized) return record;
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        }
+
+        function createPluginApi(record) {
+          const scopedStorage = {
+            get(key, fallback = null) {
+              return storageGet(record.id, key, fallback);
+            },
+            set(key, value) {
+              return storageSet(record.id, key, value);
+            },
+            remove(key) {
+              return storageRemove(record.id, key);
+            },
+            keys() {
+              return storageKeys(record.id);
+            },
+            clear() {
+              return storageClear(record.id);
+            },
+          };
+
+          const scopedUi = Object.create(ui);
+          scopedUi.addStatusItem = function scopedAddStatusItem(id, text, options) {
+            const item = ui.addStatusItem(id, text, options);
+            if (item) record.disposers.push(() => item.remove());
+            return item;
+          };
+          scopedUi.mount = function scopedMount(slotName, node, options) {
+            const dispose = ui.mount(slotName, node, options);
+            record.disposers.push(dispose);
+            return dispose;
+          };
+
+          const pluginApi = Object.assign(Object.create(api), {
+            plugin: Object.freeze({ id: record.id, meta: record.meta }),
+            storage: scopedStorage,
+            ui: scopedUi,
+            registerCommand(definition) {
+              const command = registerCommand({
+                ...definition,
+                plugin: record.specifier || "inline:" + record.id,
+                pluginId: record.id,
+              });
+              record.commands.add(command.id);
+              return command;
+            },
+            bindKey(shortcut, binding) {
+              const dispose = bindKey(shortcut, binding, { owner: record.id });
+              record.disposers.push(dispose);
+              return dispose;
+            },
+            addHook(name, handler) {
+              const dispose = addHook(name, handler);
+              record.disposers.push(dispose);
+              return dispose;
+            },
+            onCleanup(handler) {
+              if (typeof handler !== "function") fail("onCleanup expects a function.");
+              record.disposers.push(handler);
+              return () => {
+                const index = record.disposers.indexOf(handler);
+                if (index >= 0) record.disposers.splice(index, 1);
+              };
+            },
+          });
+          return pluginApi;
+        }
+
+        async function disposePluginResources(record) {
+          while (record.disposers.length) {
+            const dispose = record.disposers.pop();
+            try {
+              await dispose();
+            } catch (error) {
+              console.warn('[EditorAPI] Plugin "' + record.id + '" cleanup failed', error);
+            }
+          }
+          removeBindingsForOwner(record.id);
+          for (const commandId of record.commands) {
+            const command = commands.get(commandId);
+            if (command && command.pluginId === record.id) commands.delete(commandId);
+          }
+          record.commands.clear();
+        }
+
+        async function loadPlugin(target) {
+          const raw = typeof target === "string" ? target.trim() : "";
+          if (!raw) fail("loadPlugin expects a plugin id or relative module path.");
+          let entry = resolveCatalogEntry(raw);
+          if (entry && loadedPlugins.has(entry.id)) return pluginRecordSummary(loadedPlugins.get(entry.id));
+          if (!entry) {
+            const specifier = normalizePluginSpecifier(raw);
+            entry = [...catalog.values()].find((candidate) => candidate.specifier === specifier) || null;
+            if (!entry) entry = createCatalogEntry(null, specifier, null, []);
+          }
+          if (!entry.specifier && !entry.inline) {
+            fail('Plugin "' + entry.id + '" has no module source. Register a specifier or an inline module.');
+          }
+          const loadKey = entry.id || "spec:" + entry.specifier;
+          if (loadPromises.has(loadKey)) return loadPromises.get(loadKey);
+
+          const promise = (async () => {
+            const source = entry.inline || await import(entry.specifier);
+            const rawMeta = source.meta || (source.default && source.default.meta);
+            const activate = source.activate || (source.default && source.default.activate);
+            const deactivate = source.deactivate || (source.default && source.default.deactivate) || null;
+            if (!rawMeta) throw new Error('[EditorAPI] Plugin "' + entry.specifier + '" does not export meta.');
+            if (typeof activate !== "function") throw new Error('[EditorAPI] Plugin "' + entry.specifier + '" does not export activate(api).');
+            const meta = normalizeMeta(rawMeta);
+            if (loadedPlugins.has(meta.id)) return pluginRecordSummary(loadedPlugins.get(meta.id));
+
+            const existing = catalog.get(meta.id);
+            if (existing && existing !== entry) {
+              entry = existing;
+              entry.meta = meta;
+              if (!entry.specifier && !entry.inline) entry.specifier = normalizePluginSpecifier(raw);
+            } else if (entry.id !== meta.id) {
+              if (entry.id && catalog.get(entry.id) === entry) catalog.delete(entry.id);
+              entry.id = meta.id;
+              entry.meta = meta;
+              catalog.set(meta.id, entry);
+            } else {
+              entry.meta = meta;
+              catalog.set(meta.id, entry);
+            }
+
+            const record = {
+              id: meta.id,
+              meta,
+              specifier: entry.specifier || null,
+              module: { ...source, deactivate },
+              api: null,
+              active: false,
+              commands: new Set(),
+              disposers: [],
+            };
+            const pluginApi = createPluginApi(record);
+            record.api = pluginApi;
+            loadedPlugins.set(meta.id, record);
+            try {
+              const result = await activate(pluginApi);
+              if (typeof result === "function") record.disposers.push(result);
+              record.active = true;
+            } catch (error) {
+              await disposePluginResources(record);
+              loadedPlugins.delete(meta.id);
+              entry.loaded = false;
+              throw error;
+            }
+            entry.loaded = true;
+            refreshPluginManager();
+            void runHooks("plugin:loaded", {
+              plugin: pluginRecordSummary(record),
+              meta: record.meta,
+              api: pluginApi,
+            });
+            return pluginRecordSummary(record);
+          })();
+
+          loadPromises.set(loadKey, promise);
+          try {
+            return await promise;
+          } finally {
+            if (loadPromises.get(loadKey) === promise) loadPromises.delete(loadKey);
+          }
+        }
+
+        async function unloadPlugin(target) {
+          const record = findLoadedRecord(target);
+          if (!record) return false;
+          record.active = false;
+          let failure = null;
+          const deactivate = record.module && record.module.deactivate;
+          if (typeof deactivate === "function") {
+            try {
+              await deactivate(record.api);
+            } catch (error) {
+              failure = error;
+              console.warn('[EditorAPI] Plugin "' + record.id + '" deactivate failed', error);
+            }
+          }
+          await disposePluginResources(record);
+          loadedPlugins.delete(record.id);
+          const entry = catalog.get(record.id);
+          if (entry) entry.loaded = false;
+          refreshPluginManager();
+          void runHooks("plugin:unloaded", { id: record.id, meta: record.meta });
+          if (failure) throw failure;
+          return true;
+        }
+
+        function scheduleAutoload() {
+          window.requestAnimationFrame(() => {
+            const run = async () => {
+              for (const target of getAutoloadPlugins()) {
+                try {
+                  await loadPlugin(target);
+                } catch (error) {
+                  console.warn('[EditorAPI] Autoload failed for "' + target + '"', error);
+                }
+              }
+            };
+            if (typeof window.requestIdleCallback === "function") {
+              window.requestIdleCallback(() => void run(), { timeout: 2000 });
+            } else {
+              window.setTimeout(() => void run(), 1);
+            }
+          });
+        }
+
+        // --------------------------------------------------------------- spotlight
+        function fuzzyScore(text, query) {
+          if (!query) return 0;
+          const haystack = String(text || "").toLowerCase();
+          const needle = String(query || "").toLowerCase();
+          if (!haystack) return -1;
+          const direct = haystack.indexOf(needle);
+          if (direct >= 0) {
+            return 800 + (direct === 0 ? 200 : 0) + Math.max(0, 80 - direct * 2) + Math.max(0, 40 - haystack.length);
+          }
+          let score = 0;
+          let searchFrom = 0;
+          let previous = -2;
+          let streak = 0;
+          for (let index = 0; index < needle.length; index += 1) {
+            const character = needle[index];
+            let found = -1;
+            for (let cursor = searchFrom; cursor < haystack.length; cursor += 1) {
+              if (haystack[cursor] === character) {
+                found = cursor;
+                break;
+              }
+            }
+            if (found < 0) return -1;
+            score += 8;
+            if (found === 0 || /[\s\-_.:/>]/.test(haystack[found - 1])) score += 18;
+            if (found === previous + 1) {
+              streak += 1;
+              score += 6 + streak * 3;
+            } else {
+              streak = 0;
+            }
+            previous = found;
+            searchFrom = found + 1;
+          }
+          return score;
+        }
+
+        function scoreSpotlightItem(item, query) {
+          const tokens = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+          if (!tokens.length) return 0;
+          const fields = [
+            [item.title, 4],
+            [item.category, 2.2],
+            [item.id, 1.4],
+            [item.description, 1],
+            [item.shortcut, 0.6],
+            [item.pluginName, 1.5],
+          ];
+          let total = 0;
+          for (const token of tokens) {
+            let best = -1;
+            for (const [field, weight] of fields) {
+              if (!field) continue;
+              const score = fuzzyScore(field, token);
+              if (score > best) best = score * weight;
+            }
+            if (best < 0) return -1;
+            total += best;
+          }
+          return total;
+        }
+
+        function buildSpotlightItems() {
+          const items = [];
+          for (const command of commands.values()) {
+            if (command.hidden) continue;
+            items.push({
+              key: "command:" + command.id,
+              id: command.id,
+              kind: "command",
+              title: command.title,
+              category: command.category,
+              description: command.description,
+              shortcut: command.shortcut,
+              lazy: command.lazy,
+              pluginName: command.pluginId || "",
+              run: () => executeCommand(command.id),
+            });
+          }
+          for (const entry of catalog.values()) {
+            if (!entry.meta || loadedPlugins.has(entry.id)) continue;
+            if (!entry.specifier && !entry.inline) continue;
+            items.push({
+              key: "plugin:" + entry.id,
+              id: entry.id,
+              kind: "plugin",
+              title: "Load Plugin: " + entry.meta.name,
+              category: "Plugins",
+              description: entry.meta.description,
+              shortcut: "",
+              lazy: true,
+              pluginName: entry.meta.name,
+              run: () => loadPlugin(entry.id),
+            });
+          }
+          return items;
+        }
+
+        function selectedSpotlightItem() {
+          if (!spotlightItems.length) return null;
+          if (spotlightIndex < 0) spotlightIndex = 0;
+          if (spotlightIndex >= spotlightItems.length) spotlightIndex = spotlightItems.length - 1;
+          return spotlightItems[spotlightIndex] || null;
+        }
+
+        function updateSpotlightSelection(scroll = false) {
+          const nodes = spotlightResultsEl.querySelectorAll(".spotlight-item");
+          nodes.forEach((node, index) => {
+            const selected = index === spotlightIndex;
+            node.classList.toggle("is-selected", selected);
+            node.setAttribute("aria-selected", selected ? "true" : "false");
+          });
+          const current = nodes[spotlightIndex];
+          if (scroll && current) current.scrollIntoView({ block: "nearest" });
+        }
+
+        function buildSpotlightRow(item, index, selected) {
+          const row = document.createElement("li");
+          row.className = "spotlight-item" + (selected ? " is-selected" : "");
+          row.dataset.index = String(index);
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", selected ? "true" : "false");
+
+          const main = document.createElement("span");
+          main.className = "spotlight-item-main";
+          const title = document.createElement("span");
+          title.className = "spotlight-item-title";
+          title.textContent = item.title;
+          const meta = document.createElement("span");
+          meta.className = "spotlight-item-meta";
+          const category = document.createElement("span");
+          category.className = "spotlight-category";
+          category.textContent = item.category;
+          meta.appendChild(category);
+          if (item.lazy) {
+            const lazy = document.createElement("span");
+            lazy.className = "spotlight-load";
+            lazy.textContent = item.kind === "plugin" ? "plugin" : "loads plugin";
+            meta.appendChild(lazy);
+          }
+          if (item.description) {
+            const description = document.createElement("span");
+            description.textContent = item.description;
+            meta.appendChild(description);
+          }
+          main.append(title, meta);
+          row.appendChild(main);
+
+          if (item.shortcut) {
+            const shortcut = document.createElement("kbd");
+            shortcut.className = "shortcut";
+            shortcut.textContent = formatShortcut(item.shortcut);
+            row.appendChild(shortcut);
+          }
+          return row;
+        }
+
+        function renderSpotlight() {
+          if (!spotlightResultsEl) return;
+          const query = spotlightInputEl ? spotlightInputEl.value.trim() : "";
+          const allItems = buildSpotlightItems();
+          let items;
+          if (query) {
+            items = allItems
+              .map((item) => ({ item, score: scoreSpotlightItem(item, query) }))
+              .filter((entry) => entry.score >= 0)
+              .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
+              .map((entry) => entry.item);
+          } else {
+            items = allItems;
+          }
+          spotlightItems = items.slice(0, 100);
+          if (spotlightIndex >= spotlightItems.length) spotlightIndex = Math.max(0, spotlightItems.length - 1);
+          if (spotlightIndex < 0) spotlightIndex = 0;
+
+          const fragment = document.createDocumentFragment();
+          if (!spotlightItems.length) {
+            const empty = document.createElement("li");
+            empty.className = "spotlight-empty";
+            empty.setAttribute("role", "status");
+            empty.textContent = query ? 'No commands match "' + query + '".' : "No commands registered.";
+            fragment.appendChild(empty);
+          } else {
+            spotlightItems.forEach((item, index) => {
+              fragment.appendChild(buildSpotlightRow(item, index, index === spotlightIndex));
+            });
+          }
+          spotlightResultsEl.replaceChildren(fragment);
+          updateSpotlightSelection(false);
+        }
+
+        function moveSpotlightSelection(delta) {
+          if (!spotlightItems.length) return;
+          spotlightIndex = (spotlightIndex + delta + spotlightItems.length) % spotlightItems.length;
+          updateSpotlightSelection(true);
+        }
+
+        async function runSpotlightItem(item) {
+          if (!item) return;
+          if (spotlightEl.open) spotlightEl.close();
+          try {
+            await item.run();
+          } catch (error) {
+            console.warn('[EditorAPI] Command "' + item.id + '" failed', error);
+            notifyError(error);
+          }
+        }
+
+        function openSpotlight() {
+          if (!spotlightEl) return;
+          if (spotlightEl.open) {
+            spotlightInputEl.focus();
+            spotlightInputEl.select();
+            return;
+          }
+          spotlightPreviousFocus = document.activeElement;
+          spotlightInputEl.value = "";
+          spotlightIndex = 0;
+          renderSpotlight();
+          spotlightEl.showModal();
+          window.requestAnimationFrame(() => {
+            spotlightInputEl.focus();
+          });
+        }
+
+        function closeSpotlight() {
+          if (spotlightEl && spotlightEl.open) spotlightEl.close();
+        }
+
+        function dismissDialogFromBackdrop(dialog) {
+          dialog.addEventListener("click", (event) => {
+            if (event.target !== dialog) return;
+            const rect = dialog.getBoundingClientRect();
+            const outside = event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+            if (outside) dialog.close();
+          });
+        }
+
+        if (spotlightEl) {
+          dismissDialogFromBackdrop(spotlightEl);
+          spotlightEl.addEventListener("close", () => {
+            const target = spotlightPreviousFocus;
+            spotlightPreviousFocus = null;
+            if (target && target.isConnected && typeof target.focus === "function") {
+              target.focus();
+            } else {
+              const editor = getActiveEditor();
+              if (editor) editor.focus();
+            }
+          });
+          spotlightInputEl.addEventListener("input", () => {
+            spotlightIndex = 0;
+            renderSpotlight();
+          });
+          spotlightInputEl.addEventListener("keydown", (event) => {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              moveSpotlightSelection(1);
+            } else if (event.key === "ArrowUp") {
+              event.preventDefault();
+              moveSpotlightSelection(-1);
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              void runSpotlightItem(selectedSpotlightItem());
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              closeSpotlight();
+            }
+          });
+          spotlightResultsEl.addEventListener("mousedown", (event) => {
+            if (event.target.closest(".spotlight-item")) event.preventDefault();
+          });
+          spotlightResultsEl.addEventListener("mousemove", (event) => {
+            const row = event.target.closest(".spotlight-item");
+            if (!row) return;
+            const index = Number(row.dataset.index);
+            if (Number.isInteger(index) && index !== spotlightIndex) {
+              spotlightIndex = index;
+              updateSpotlightSelection(false);
+            }
+          });
+          spotlightResultsEl.addEventListener("click", (event) => {
+            const row = event.target.closest(".spotlight-item");
+            if (!row) return;
+            const index = Number(row.dataset.index);
+            if (!Number.isInteger(index)) return;
+            spotlightIndex = index;
+            void runSpotlightItem(spotlightItems[index]);
+          });
+        }
+
+        // ---------------------------------------------------------- plugin manager
+        function refreshPluginManager() {
+          if (pluginDialogEl && pluginDialogEl.open) renderPluginManager();
+        }
+
+        function renderPluginManager() {
+          if (!pluginListEl) return;
+          const entries = getAvailablePlugins();
+          const fragment = document.createDocumentFragment();
+          if (!entries.length) {
+            const empty = document.createElement("div");
+            empty.className = "empty-state";
+            empty.textContent = "No plugins registered.";
+            fragment.appendChild(empty);
+          }
+          for (const entry of entries) {
+            const row = document.createElement("div");
+            row.className = "plugin-row";
+            row.dataset.pluginId = entry.id;
+
+            const info = document.createElement("div");
+            const nameLine = document.createElement("div");
+            nameLine.className = "plugin-name";
+            const name = document.createElement("span");
+            name.textContent = entry.name;
+            const status = document.createElement("span");
+            status.className = "plugin-status" + (entry.loaded ? " is-loaded" : "");
+            status.textContent = entry.loaded ? "loaded" : "lazy";
+            nameLine.append(name, status);
+            const description = document.createElement("div");
+            description.className = "plugin-description";
+            description.textContent = entry.description || "No description.";
+            const source = document.createElement("div");
+            source.className = "plugin-source";
+            source.textContent = entry.specifier || (entry.loadable ? "inline module" : "no module source");
+            info.append(nameLine, description, source);
+
+            const controls = document.createElement("div");
+            controls.className = "plugin-controls";
+            const autoloadLabel = document.createElement("label");
+            autoloadLabel.className = "autoload-label";
+            const autoloadCheckbox = document.createElement("input");
+            autoloadCheckbox.type = "checkbox";
+            autoloadCheckbox.checked = entry.autoload;
+            autoloadCheckbox.disabled = !entry.loadable;
+            autoloadCheckbox.setAttribute("aria-label", "Autoload " + entry.name);
+            autoloadCheckbox.addEventListener("change", () => {
+              const list = getAutoloadPlugins().filter((value) => value !== entry.id && value !== entry.specifier);
+              if (autoloadCheckbox.checked) list.push(entry.id);
+              if (setAutoloadPlugins(list)) {
+                notify(
+                  autoloadCheckbox.checked
+                    ? entry.name + " will autoload after first paint on the next visit."
+                    : entry.name + " removed from autoload.",
+                  "info",
+                );
+              } else {
+                autoloadCheckbox.checked = !autoloadCheckbox.checked;
+                notifyError("Could not update autoload settings.");
+              }
+            });
+            autoloadLabel.append(autoloadCheckbox, " autoload");
+
+            const busy = busyPlugins.has(entry.id);
+            const action = document.createElement("button");
+            action.type = "button";
+            action.className = "button" + (entry.loaded ? "" : " primary");
+            action.disabled = busy || !entry.loadable;
+            action.textContent = busy ? "Working…" : entry.loaded ? "Disable" : "Enable";
+            action.addEventListener("click", async () => {
+              if (busyPlugins.has(entry.id)) return;
+              busyPlugins.add(entry.id);
+              renderPluginManager();
+              try {
+                if (entry.loaded) await unloadPlugin(entry.id);
+                else await loadPlugin(entry.id);
+                notify(entry.name + (entry.loaded ? " disabled." : " enabled."), "success", 1800);
+              } catch (error) {
+                console.warn('[EditorAPI] Plugin operation failed for "' + entry.id + '"', error);
+                notifyError(error);
+              } finally {
+                busyPlugins.delete(entry.id);
+                renderPluginManager();
+              }
+            });
+            if (entry.loaded) {
+              const loadedBadge = document.createElement("span");
+              loadedBadge.className = "shortcut";
+              loadedBadge.textContent = "active";
+              controls.append(autoloadLabel, loadedBadge, action);
+            } else {
+              controls.append(autoloadLabel, action);
+            }
+
+            row.append(info, controls);
+            fragment.appendChild(row);
+          }
+          pluginListEl.replaceChildren(fragment);
+        }
+
+        function openPluginManager() {
+          if (!pluginDialogEl) return;
+          if (pluginDialogEl.open) {
+            renderPluginManager();
+            return;
+          }
+          pluginDialogPreviousFocus = document.activeElement;
+          renderPluginManager();
+          pluginDialogEl.showModal();
+          window.requestAnimationFrame(() => {
+            if (pluginCloseEl) pluginCloseEl.focus();
+          });
+        }
+
+        function closePluginManager() {
+          if (pluginDialogEl && pluginDialogEl.open) pluginDialogEl.close();
+        }
+
+        if (pluginDialogEl) {
+          dismissDialogFromBackdrop(pluginDialogEl);
+          pluginDialogEl.addEventListener("close", () => {
+            const target = pluginDialogPreviousFocus;
+            pluginDialogPreviousFocus = null;
+            if (target && target.isConnected && typeof target.focus === "function") {
+              target.focus();
+            } else {
+              const editor = getActiveEditor();
+              if (editor) editor.focus();
+            }
+          });
+        }
+        if (pluginCloseEl) pluginCloseEl.addEventListener("click", closePluginManager);
+
+        // ------------------------------------------------------------------- api
+        const storageApi = {
+          get: storageGet,
+          set: storageSet,
+          remove: storageRemove,
+          keys: storageKeys,
+          clear: storageClear,
+        };
+
+        function getTheme() {
+          return { ...THEME };
+        }
+
+        function setTheme(themeId) {
+          if (themeId !== THEME.id) fail('Only the "' + THEME.id + '" theme is bundled.');
+          document.documentElement.dataset.theme = THEME.id;
+          return runHooks("ui:theme-changed", { theme: getTheme() });
+        }
+
+        const api = {
+          version: VERSION,
+          getActiveEditor,
+          getAllEditors,
+          setActiveEditor,
+          createEditorInstance,
+          destroyEditorInstance,
+          registerCommand,
+          unregisterCommand,
+          getCommand,
+          getCommands,
+          executeCommand,
+          normalizeShortcut,
+          formatShortcut,
+          bindKey,
+          unbindKey,
+          addHook,
+          removeHook,
+          runHooks,
+          registerPlugin,
+          loadPlugin,
+          unloadPlugin,
+          getAvailablePlugins,
+          getLoadedPlugins,
+          getAutoloadPlugins,
+          setAutoloadPlugins,
+          storage: storageApi,
+          ui,
+          theme: {
+            get: getTheme,
+            set: setTheme,
+          },
+          spotlight: {
+            open: openSpotlight,
+            close: closeSpotlight,
+          },
+          plugins: {
+            openManager: openPluginManager,
+            closeManager: closePluginManager,
+          },
+          notify,
+        };
+
+        window.EditorAPI = api;
+        document.documentElement.dataset.theme = THEME.id;
+
+        // ----------------------------------------------------------- built-in commands
+        registerCommand({
+          id: "core.spotlight",
+          title: "Show Command Palette",
+          category: "Core",
+          description: "Search commands and plugins with fuzzy matching.",
+          shortcut: "Ctrl+K",
+          run: openSpotlight,
+        });
+        bindKey("F1", "core.spotlight");
+        bindKey("Ctrl+P", "core.spotlight");
+
+        registerCommand({
+          id: "core.toggleWordWrap",
+          title: "Toggle Word Wrap",
+          category: "Editor",
+          description: "Toggle soft wrapping in the active editor.",
+          run: () => {
+            const editor = getActiveEditor();
+            if (!editor) {
+              notify("No active editor.", "error");
+              return;
+            }
+            const session = editor.getSession();
+            const enabled = !session.getUseWrapMode();
+            session.setUseWrapMode(enabled);
+            editor.resize();
+            notify("Word wrap " + (enabled ? "enabled" : "disabled"), "info", 1500);
+          },
+        });
+
+        registerCommand({
+          id: "core.clearBuffer",
+          title: "Clear Active Buffer",
+          category: "Editor",
+          description: "Remove all text from the active editor.",
+          run: () => {
+            const editor = getActiveEditor();
+            if (!editor) {
+              notify("No active editor.", "error");
+              return;
+            }
+            editor.getSession().setValue("", -1);
+            editor.clearSelection();
+            editor.focus();
+            notify("Active buffer cleared.", "info", 1500);
+          },
+        });
+
+        registerCommand({
+          id: "core.plugins.manage",
+          title: "Plugins: Manage",
+          category: "Plugins",
+          description: "Enable, disable, and autoload plugins.",
+          run: openPluginManager,
+        });
+
+        registerCommand({
+          id: "core.plugins.load",
+          title: "Plugins: Load Plugin…",
+          category: "Plugins",
+          description: "Open the plugin manager and choose a plugin to load.",
+          run: openPluginManager,
+        });
+
+        const BUILTIN_PLUGINS = [
+          {
+            meta: {
+              id: "splitscreen",
+              name: "Split Screen",
+              description: "Resizable editor panes, shared sessions, and keyboard split navigation.",
+            },
+            specifier: "./plugins/splitscreen.js",
+            commands: [
+              {
+                id: "splitscreen.splitVertical",
+                title: "Split Vertically",
+                category: "Split Screen",
+                shortcut: "Alt+\\",
+                description: "Create a new pane to the right with an empty buffer.",
+              },
+              {
+                id: "splitscreen.splitHorizontal",
+                title: "Split Horizontally",
+                category: "Split Screen",
+                shortcut: "Alt+-",
+                description: "Create a new pane below with an empty buffer.",
+              },
+              {
+                id: "splitscreen.cloneBuffer",
+                title: "Clone Active Buffer in Split",
+                category: "Split Screen",
+                shortcut: "Alt+Shift+\\",
+                description: "Open a new pane sharing the active EditSession.",
+              },
+              {
+                id: "splitscreen.closeActive",
+                title: "Close Active Split",
+                category: "Split Screen",
+                shortcut: "Alt+W",
+                description: "Close the focused pane and focus its neighbour.",
+              },
+              {
+                id: "splitscreen.focusNext",
+                title: "Focus Next Split",
+                category: "Split Screen",
+                shortcut: "Alt+Right",
+                description: "Move focus to the next pane.",
+              },
+              {
+                id: "splitscreen.focusPrevious",
+                title: "Focus Previous Split",
+                category: "Split Screen",
+                shortcut: "Alt+Left",
+                description: "Move focus to the previous pane.",
+              },
+            ],
+          },
+        ];
+
+        for (const pluginDefinition of BUILTIN_PLUGINS) {
+          const entry = upsertCatalog(pluginDefinition);
+          for (const commandDefinition of entry.lazyCommands) {
+            registerCommand({
+              ...commandDefinition,
+              plugin: entry.specifier,
+              pluginId: entry.id,
+            });
+          }
+        }
+
+        // -------------------------------------------------------------- bootstrap
+        createEditorInstance("editor");
+        scheduleAutoload();
+        window.requestAnimationFrame(() => {
+          void runHooks("ui:theme-changed", { theme: getTheme(), initial: true });
+        });
+      })();
     </script>
   </body>
 </html>

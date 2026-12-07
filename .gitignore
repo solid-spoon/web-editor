@@ -1,3 +1,6 @@
+# Local safety backup (never publish to GitHub Pages)
+backup/
+
 # Logs
 logs
 *.log
