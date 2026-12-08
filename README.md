@@ -15,6 +15,7 @@ Opening a heavy desktop IDE like VS Code just to paste a clipboard snippet, insp
 * **Instant Startup:** Pure static HTML with inline styles and minified JavaScript. No bundlers, no package installs, no workers, no loading spinners. The first paint needs only `index.html`, `ace.min.js`, and `cst-highlight.min.js`.
 * **Spotlight Command Palette:** Press `Ctrl+K`, `Ctrl+P`, or `F1` to search every command with fuzzy matching. Navigate with arrow keys and run with `Enter`.
 * **Split Screen, Loaded on Demand:** Split vertically or horizontally, clone a buffer into a shared `EditSession`, drag the resizers, and move focus between panes — all without paying a startup cost.
+* **Local File Explorer:** Open a folder with the File System Access API, browse a lazy directory tree, open files into the active split, and save changes in place with `Ctrl+S`. The explorer is resizable, remembers its open folder while toggled, and is also loaded only on demand.
 * **Emacs-Style EditorAPI:** A small command and extensibility layer for panes, editors, shortcuts, hooks, storage, and plugins. Commands can exist as lazy stubs and load their plugin the first time they run.
 * **Heuristic Syntax Highlighting:** Powered by **cst-highlight v2.0.0** — a dependency-free, context-aware syntax highlighter that builds a Concrete Syntax Tree (CST) on the fly. It automatically highlights standard languages, config files, mixed snippets, and even custom or pseudo-languages without manual language switching.
 * **O(n) Iterative Rendering:** Safe against deeply nested structures and large pastes with zero recursion limits and strict HTML escaping.
@@ -30,6 +31,11 @@ Opening a heavy desktop IDE like VS Code just to paste a clipboard snippet, insp
 | `Up` / `Down` | Move the Spotlight selection |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo (Ace) |
 | `Ctrl+F` | Find (Ace) |
+| `Ctrl+O` | Open a local file into the active editor |
+| `Ctrl+Shift+O` | Open a local folder in the File Explorer |
+| `Ctrl+S` | Save the active editor to its local file |
+| `Ctrl+Shift+S` | Save the active editor to a new file |
+| `Ctrl+B` | Show or hide the File Explorer |
 | `Alt+\` | Split vertically |
 | `Alt+-` | Split horizontally |
 | `Alt+Shift+\` | Clone the active buffer into a split sharing the same session |
@@ -42,6 +48,7 @@ Spotlight also provides **Toggle Word Wrap**, **Clear Active Buffer**, and **Plu
 
 * `index.html` — Application shell, Catppuccin Mocha theme, inline `EditorAPI`, Spotlight, plugin manager, and lazy plugin manifest.
 * `plugins/splitscreen.js` — Lazily imported split-screen plugin.
+* `plugins/fileaccess.js` — Lazily imported local file/folder explorer built on the File System Access API.
 * `cst-highlight.min.js` — Custom heuristic syntax highlighting engine.
 * `ace.min.js` — Core text editing engine.
 * `favicon.svg` — Vector icon inspired by syntax-highlighted code blocks.
@@ -49,7 +56,7 @@ Spotlight also provides **Toggle Word Wrap**, **Clear Active Buffer**, and **Plu
 
 ## Startup and Performance Model
 
-The core never requests a plugin during a cold start. Splitscreen command definitions are registered as lazy stubs so that Spotlight and their shortcuts work immediately; the first invocation of a stub dynamically imports `./plugins/splitscreen.js`. Plugin URLs are always relative, so the editor keeps working from a GitHub Pages subpath such as `/web-editor/`.
+The core never requests a plugin during a cold start. Split Screen and File Access command definitions are registered as lazy stubs so that Spotlight and their shortcuts work immediately; the first invocation of a stub dynamically imports `./plugins/splitscreen.js` or `./plugins/fileaccess.js`. Plugin URLs are always relative, so the editor keeps working from a GitHub Pages subpath such as `/web-editor/`.
 
 Optional autoload is stored in `localStorage` under `webeditor:autoload_plugins`. After the first render, the core schedules autoload through `requestAnimationFrame` and `requestIdleCallback`, so plugin work never competes with the initial paint.
 
@@ -60,7 +67,7 @@ Optional autoload is stored in `localStorage` under `webeditor:autoload_plugins`
 * **Editors and panes:** `createEditorInstance`, `destroyEditorInstance`, `getActiveEditor`, `getAllEditors`, `setActiveEditor`.
 * **Commands:** `registerCommand`, `unregisterCommand`, `getCommand`, `getCommands`, `executeCommand`.
 * **Shortcuts:** `bindKey`, `unbindKey`, `normalizeShortcut`, `formatShortcut`. `bindKey` returns a disposer.
-* **Lifecycle hooks:** `addHook`, `removeHook`, `runHooks` (`editor:focus`, `editor:created`, `editor:destroyed`, `buffer:changed`, `ui:theme-changed`, `plugin:loaded`, `plugin:unloaded`).
+* **Lifecycle hooks:** `addHook`, `removeHook`, `runHooks` (`editor:focus`, `editor:created`, `editor:destroyed`, `buffer:changed`, `file:state`, `ui:theme-changed`, `plugin:loaded`, `plugin:unloaded`).
 * **Plugins:** `registerPlugin`, `loadPlugin`, `unloadPlugin`, `getAvailablePlugins`, `getLoadedPlugins`, `getAutoloadPlugins`, `setAutoloadPlugins`.
 * **Services:** `storage` (scoped plugin storage plus global helpers), `ui` (workspace/status bar slots, notifications), `theme`, `spotlight`, `plugins`, and `notify`.
 
@@ -145,14 +152,22 @@ Add an entry to `BUILTIN_PLUGINS` in `index.html`:
 
 The core registers each entry from `commands` as a lazy stub. Running the command (from Spotlight or its shortcut) imports the module, calls `activate`, and then re-registers the real command with the same id. `specifier` must stay relative (`./plugins/example.js`); absolute URLs and root-relative paths are rejected because they break subpath hosting.
 
-### Adding `fileaccess.js` and `git.js`
+### File Access Plugin
 
-Both plugins follow the same pattern; only their browser capabilities differ.
+`plugins/fileaccess.js` is the reference implementation for local files. It follows the same lazy-module pattern as Splitscreen and relies only on native APIs:
 
-* **`plugins/fileaccess.js`** — use the File System Access API (`showOpenFilePicker`, `showSaveFilePicker`). Keep the returned `FileSystemFileHandle` in plugin state so subsequent saves can call `createWritable()`. Put the text into `api.getActiveEditor().setValue(text, -1)`, remember the current file name with `api.storage.set`, and expose commands such as `fileaccess.open`, `fileaccess.save`, and `fileaccess.saveAs`. Because the picker requires a user gesture, invoke it directly from a command `run()` or a bound key — never from an idle callback. Add browser-capability checks and fall back to an `<input type="file">` download for save-as where the API is unavailable.
-* **`plugins/git.js`** — a browser page cannot run `git` directly. Either talk to a user-configured HTTP Git bridge (for example a small local server exposing status/diff/commit endpoints), or use a WASM build of `isomorphic-git` loaded lazily from `./plugins/vendor/`. Keep the remote URL and credentials out of `localStorage`; use `sessionStorage` or an in-memory prompt. Expose `git.status`, `git.diff`, and `git.commit` as commands, render output in a pane, and register a status-bar item through `api.ui.addStatusItem`.
+* **Pick a file or folder.** `showOpenFilePicker`, `showSaveFilePicker`, and `showDirectoryPicker` are called directly and synchronously from a command `run()` or a bound key, before any other `await`. This preserves the browser's user-gesture requirement.
+* **Keep handles per session.** A `WeakMap` associates `{ handle, name, path, dirty }` with the active Ace `EditSession`, so splits and cloned sessions stay independent. `Ctrl+S` writes through `handle.createWritable()`; `Ctrl+Shift+S` binds a new handle and refreshes the tree if the file lands inside the open folder.
+* **Browse lazily.** The left sidebar reads only the root folder up front, expands directories on demand, sorts folders before files, and skips `.git`, `node_modules`, `.hg`, `.svn`, and `.DS_Store`. The panel is resizable between 160 px and 500 px, survives toggling, and resizes every Ace pane when opened, closed, or dragged.
+* **Track state.** Dirty buffers get a yellow dot in the tree and `●` in the status bar; saved files show `✓` in green. The status item toggles the explorer when clicked.
+* **Degrade gracefully.** Chromium gets in-place read/write access. Firefox, Safari, and mobile browsers open a file through a hidden `<input type="file">` and save through a `Blob` download; folder browsing reports that it requires a Chromium-based browser.
+* **Clean teardown.** Disabling the plugin removes the sidebar, resizer, injected styles, status item, and listeners, restores `#workspace` to its original place, and calls `resize()` on every open editor.
 
-For both plugins, add the descriptor to `BUILTIN_PLUGINS` and list commands with shortcuts. The core will keep the palette populated and defer the network fetch until first use of the plugin.
+### Future Plugins
+
+A `plugins/git.js` module would follow the same manifest pattern, but a browser page cannot run `git` directly. Either talk to a user-configured HTTP Git bridge (for example a small local server exposing status/diff/commit endpoints), or use a WASM build of `isomorphic-git` loaded lazily from `./plugins/vendor/`. Keep the remote URL and credentials out of `localStorage`; use `sessionStorage` or an in-memory prompt. Expose `git.status`, `git.diff`, and `git.commit` as commands, render output in a pane, and register a status-bar item through `api.ui.addStatusItem`.
+
+For any new plugin, add the descriptor to `BUILTIN_PLUGINS` and list commands with shortcuts. The core keeps the palette populated and defers the network fetch until first use of the plugin.
 
 ## Development
 

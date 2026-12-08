@@ -1470,6 +1470,9 @@
           if (!combo) return;
           const binding = keybindings.get(combo);
           if (!binding) return;
+          // Bound shortcuts own the browser default: Ctrl+S must save the
+          // buffer instead of opening "Save page as…", and Ctrl+O must never
+          // open the browser's local file dialog.
           event.preventDefault();
           event.stopPropagation();
           const promise = binding.handler
@@ -2492,6 +2495,57 @@
                 category: "Split Screen",
                 shortcut: "Alt+Left",
                 description: "Move focus to the previous pane.",
+              },
+            ],
+          },
+          {
+            meta: {
+              id: "fileaccess",
+              name: "File Access",
+              description: "Open local files and folders, browse a directory tree, and save changes in place.",
+            },
+            specifier: "./plugins/fileaccess.js",
+            commands: [
+              {
+                id: "fileaccess.openFile",
+                title: "File: Open File…",
+                category: "File",
+                shortcut: "Ctrl+O",
+                description: "Open a local file into the active editor.",
+              },
+              {
+                id: "fileaccess.openFolder",
+                title: "File: Open Folder (Explorer)…",
+                category: "File",
+                shortcut: "Ctrl+Shift+O",
+                description: "Open a local folder and browse it in the left sidebar.",
+              },
+              {
+                id: "fileaccess.save",
+                title: "File: Save",
+                category: "File",
+                shortcut: "Ctrl+S",
+                description: "Write the active editor back to its local file.",
+              },
+              {
+                id: "fileaccess.saveAs",
+                title: "File: Save As…",
+                category: "File",
+                shortcut: "Ctrl+Shift+S",
+                description: "Save the active editor to a new local file.",
+              },
+              {
+                id: "fileaccess.toggleSidebar",
+                title: "File: Toggle File Explorer",
+                category: "File",
+                shortcut: "Ctrl+B",
+                description: "Show or hide the left File Explorer sidebar.",
+              },
+              {
+                id: "fileaccess.refreshTree",
+                title: "File: Refresh Explorer",
+                category: "File",
+                description: "Re-read the open folder and refresh the file tree.",
               },
             ],
           },
