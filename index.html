@@ -2549,6 +2549,28 @@
               },
             ],
           },
+          {
+            meta: {
+              id: "breadcrumbs",
+              name: "Breadcrumbs",
+              description: "Show the active path in the tab title and mark unsaved files with a dirty favicon.",
+            },
+            specifier: "./plugins/breadcrumbs.js",
+            commands: [
+              {
+                id: "breadcrumbs.toggleMode",
+                title: "Breadcrumbs: Toggle Format (folder › file vs filename)",
+                category: "Breadcrumbs",
+                description: "Switch the browser tab title between the full path and the file name.",
+              },
+              {
+                id: "breadcrumbs.toggleDotColor",
+                title: "Breadcrumbs: Toggle Dirty Dot Color (Red / Yellow)",
+                category: "Breadcrumbs",
+                description: "Switch the unsaved-changes favicon dot between Catppuccin Red and Yellow.",
+              },
+            ],
+          },
         ];
 
         for (const pluginDefinition of BUILTIN_PLUGINS) {

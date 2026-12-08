@@ -16,6 +16,7 @@ Opening a heavy desktop IDE like VS Code just to paste a clipboard snippet, insp
 * **Spotlight Command Palette:** Press `Ctrl+K`, `Ctrl+P`, or `F1` to search every command with fuzzy matching. Navigate with arrow keys and run with `Enter`.
 * **Split Screen, Loaded on Demand:** Split vertically or horizontally, clone a buffer into a shared `EditSession`, drag the resizers, and move focus between panes — all without paying a startup cost.
 * **Local File Explorer:** Open a folder with the File System Access API, browse a lazy directory tree, open files into the active split, and save changes in place with `Ctrl+S`. The explorer is resizable, remembers its open folder while toggled, and is also loaded only on demand.
+* **Breadcrumb Tab Title & Dirty Favicon:** The browser tab mirrors the active pane as `folder › file.ext`, and the favicon switches from the standard striped icon to a dark square with a Catppuccin dot while the buffer has unsaved changes. Both update instantly when focus moves between splits.
 * **Emacs-Style EditorAPI:** A small command and extensibility layer for panes, editors, shortcuts, hooks, storage, and plugins. Commands can exist as lazy stubs and load their plugin the first time they run.
 * **Heuristic Syntax Highlighting:** Powered by **cst-highlight v2.0.0** — a dependency-free, context-aware syntax highlighter that builds a Concrete Syntax Tree (CST) on the fly. It automatically highlights standard languages, config files, mixed snippets, and even custom or pseudo-languages without manual language switching.
 * **O(n) Iterative Rendering:** Safe against deeply nested structures and large pastes with zero recursion limits and strict HTML escaping.
@@ -49,6 +50,7 @@ Spotlight also provides **Toggle Word Wrap**, **Clear Active Buffer**, and **Plu
 * `index.html` — Application shell, Catppuccin Mocha theme, inline `EditorAPI`, Spotlight, plugin manager, and lazy plugin manifest.
 * `plugins/splitscreen.js` — Lazily imported split-screen plugin.
 * `plugins/fileaccess.js` — Lazily imported local file/folder explorer built on the File System Access API.
+* `plugins/breadcrumbs.js` — Lazily imported tab-title and dirty-favicon indicator driven by `file:state`.
 * `cst-highlight.min.js` — Custom heuristic syntax highlighting engine.
 * `ace.min.js` — Core text editing engine.
 * `favicon.svg` — Vector icon inspired by syntax-highlighted code blocks.
@@ -56,7 +58,7 @@ Spotlight also provides **Toggle Word Wrap**, **Clear Active Buffer**, and **Plu
 
 ## Startup and Performance Model
 
-The core never requests a plugin during a cold start. Split Screen and File Access command definitions are registered as lazy stubs so that Spotlight and their shortcuts work immediately; the first invocation of a stub dynamically imports `./plugins/splitscreen.js` or `./plugins/fileaccess.js`. Plugin URLs are always relative, so the editor keeps working from a GitHub Pages subpath such as `/web-editor/`.
+The core never requests a plugin during a cold start. Split Screen, File Access, and Breadcrumbs command definitions are registered as lazy stubs so that Spotlight and their shortcuts work immediately; the first invocation of a stub dynamically imports `./plugins/splitscreen.js`, `./plugins/fileaccess.js`, or `./plugins/breadcrumbs.js`. Plugin URLs are always relative, so the editor keeps working from a GitHub Pages subpath such as `/web-editor/`.
 
 Optional autoload is stored in `localStorage` under `webeditor:autoload_plugins`. After the first render, the core schedules autoload through `requestAnimationFrame` and `requestIdleCallback`, so plugin work never competes with the initial paint.
 
@@ -162,6 +164,17 @@ The core registers each entry from `commands` as a lazy stub. Running the comman
 * **Track state.** Dirty buffers get a yellow dot in the tree and `●` in the status bar; saved files show `✓` in green. The status item toggles the explorer when clicked.
 * **Degrade gracefully.** Chromium gets in-place read/write access. Firefox, Safari, and mobile browsers open a file through a hidden `<input type="file">` and save through a `Blob` download; folder browsing reports that it requires a Chromium-based browser.
 * **Clean teardown.** Disabling the plugin removes the sidebar, resizer, injected styles, status item, and listeners, restores `#workspace` to its original place, and calls `resize()` on every open editor.
+
+### Breadcrumbs Plugin
+
+`plugins/breadcrumbs.js` keeps the browser tab in sync with the active pane. It does not import File Access; the two plugins communicate through the public session snapshot and hook system:
+
+* **Public session metadata.** File Access writes `session.__webeditorFile = { name, path, dirty }` whenever a file is opened, saved, saved-as, or its dirty state changes, then calls `api.runHooks("file:state", { session, editor, meta })`. Deactivation clears the field from every tracked session.
+* **Tab title.** With a path, the title becomes `folder › file.ext` (for example `zen › index.html`); a single-picked or shortened file shows only its name. Scratchpads fall back to `Web Editor`. The title never contains a `●` prefix because unsaved state lives in the favicon.
+* **Dirty favicon.** The plugin remembers the page's original icon `href`, then swaps in a `data:image/svg+xml` icon while the active session is dirty: a 64×64 rounded square (`#181825`) with a centered Catppuccin dot. Saving or focusing a clean split restores the original icon immediately.
+* **Reactive updates.** Hooks `editor:focus`, `editor:created`, `editor:destroyed`, `buffer:changed`, and `file:state` keep both the title and icon aligned with the active split, including `Alt+Left` / `Alt+Right` navigation.
+* **Commands.** `Breadcrumbs: Toggle Format (folder › file vs filename)` and `Breadcrumbs: Toggle Dirty Dot Color (Red / Yellow)` persist their choices through `api.storage` (`mode`, `dotColor`). The plugin is loaded lazily and has no default shortcuts.
+* **Clean teardown.** Disabling it restores `document.title = "Web Editor"` and the original favicon `href`, and unregisters every hook and command.
 
 ### Future Plugins
 
